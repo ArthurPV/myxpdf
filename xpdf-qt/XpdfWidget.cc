@@ -12,9 +12,11 @@
 #include <windows.h>
 #endif
 #include <QApplication>
+#include <QFileSystemWatcher>
 #include <QMutex>
 #include <QKeyEvent>
 #include <QPaintEvent>
+#include <QStringList>
 #include <QTimer>
 #include <QAbstractScrollArea>
 #include <QGesture>
@@ -50,6 +52,10 @@
 
 // Time (in ms) between incremental updates.
 #define incrementalUpdateInterval 100
+
+// Time (in ms) to wait after the last change to the open file before
+// reloading it.
+#define fileChangeReloadDelay 50
 
 //------------------------------------------------------------------------
 
@@ -123,6 +129,15 @@ void XpdfWidget::setup(const QColor &paperColor, const QColor &matteColor,
   tickTimer = new QTimer(this);
   connect(tickTimer, SIGNAL(timeout()), this, SLOT(tick()));
   tickTimer->start(incrementalUpdateInterval);
+
+  fileWatcher = new QFileSystemWatcher(this);
+  connect(fileWatcher, SIGNAL(fileChanged(const QString&)),
+	  this, SLOT(watchedFileChanged(const QString&)));
+
+  reloadTimer = new QTimer(this);
+  reloadTimer->setSingleShot(true);
+  reloadTimer->setInterval(fileChangeReloadDelay);
+  connect(reloadTimer, SIGNAL(timeout()), this, SLOT(reloadWatchedFile()));
 }
 
 XpdfWidget::~XpdfWidget() {
@@ -131,6 +146,8 @@ XpdfWidget::~XpdfWidget() {
   delete printDialog;
 #endif
   delete tickTimer;
+  delete reloadTimer;
+  delete fileWatcher;
   delete core;
 }
 
@@ -432,6 +449,9 @@ void XpdfWidget::closeFile() {
     core->clear();
   } catch (GMemException e) {
   }
+
+  reloadTimer->stop();
+  watchCurrentFile();
 }
 
 XpdfWidget::ErrorCode XpdfWidget::saveAs(const QString &fileName) {
@@ -2073,6 +2093,8 @@ void XpdfWidget::preLoadCbk(void *data) {
 void XpdfWidget::postLoadCbk(void *data) {
   XpdfWidget *xpdf = (XpdfWidget *)data;
 
+  xpdf->watchCurrentFile();
+
   emit xpdf->postLoad();
 }
 
@@ -2273,6 +2295,38 @@ bool XpdfWidget::eventFilter(QObject *obj, QEvent *event) {
     }
   }
   return QAbstractScrollArea::eventFilter(obj, event);
+}
+
+void XpdfWidget::watchCurrentFile() {
+  QStringList paths;
+  PDFDoc *doc;
+
+  paths = fileWatcher->files();
+  if (!paths.isEmpty()) {
+    fileWatcher->removePaths(paths);
+  }
+
+  doc = core->getDoc();
+  if (!doc || !doc->getFileName()) {
+    return;
+  }
+
+  fileWatcher->addPath(QString::fromLocal8Bit(
+				   doc->getFileName()->getCString()));
+}
+
+void XpdfWidget::watchedFileChanged(const QString &path) {
+  reloadTimer->start();
+}
+
+void XpdfWidget::reloadWatchedFile() {
+  if (!core->getDoc()) {
+    return;
+  }
+
+  if (reload() != pdfOk) {
+    watchCurrentFile();
+  }
 }
 
 void XpdfWidget::tick() {

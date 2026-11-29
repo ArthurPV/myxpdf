@@ -23,6 +23,7 @@
 
 #include <QAbstractScrollArea>
 
+class QFileSystemWatcher;
 class QMutex;
 class QTimer;
 #if XPDFWIDGET_PRINTING
@@ -992,6 +993,8 @@ protected:
 private slots:
 
   void tick();
+  void watchedFileChanged(const QString &path);
+  void reloadWatchedFile();
 
 private:
 
@@ -1008,6 +1011,7 @@ private:
   static void selectDoneCbk(void *data);
   static void paintDoneCbk(void *data, bool finished);
   static void tileDoneCbk(void *data);
+  void watchCurrentFile();
 
   friend class XpdfViewer;
   bool getLinkTarget(int page, double xx, double yy,
@@ -1037,6 +1041,9 @@ private:
   double pinchZoomStart;
 
   QTimer *tickTimer;
+
+  QFileSystemWatcher *fileWatcher;
+  QTimer *reloadTimer;
 };
 
 #endif
